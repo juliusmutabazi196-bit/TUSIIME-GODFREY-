@@ -3,11 +3,17 @@ import requests
 import json
 import hashlib
 import time
-import uuid
 import base64
 import io
 from flask import Flask, request, jsonify, render_template_string
-from PIL import Image
+
+# --- FIX: PIL is OPTIONAL now - app will NOT crash if pillow missing ---
+try:
+    from PIL import Image
+    HAS_PIL = True
+except Exception:
+    Image = None
+    HAS_PIL = False
 
 app = Flask(__name__)
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
@@ -32,7 +38,6 @@ def save_db(db):
         with open(DB_FILE, "w") as f: json.dump(db, f)
     except: pass
 
-# --- ORIGINAL SOILS - UNCHANGED ---
 SOILS = {
     "Loam Soil": {"desc": "Dark, soft, best soil. Holds water + nutrients well.", "crops": [
         {"name":"Maize","why":"Grows fast in fertile loam","plant":"March & Sept","spacing":"75cm x 30cm","fertilizer":"NPK 1 bag/acre + manure","water":"Rain enough, water if dry 2 weeks","disease":"Maize stalk borer, Fall armyworm - spray neem","harvest":"3-4 months"},
@@ -67,7 +72,6 @@ SOILS = {
         {"name":"Bananas","why":"Staple for Central","plant":"Rains","spacing":"3m x 3m","fertilizer":"Manure + ash","water":"Mulch","disease":"Wilt","harvest":"12 months"},]},
 }
 
-# --- NEW: FULL AGRICULTURE KNOWLEDGE ---
 AGRI_KNOWLEDGE = {
   "crops_library": {
     "Maize": {"season":"March-May & Sept-Nov","yield":"2-3 tons/acre","cost":"450k/acre","profit":"800k-1.2M","tips":"Plant at start of rains. NPK at 2 weeks, Urea at 5 weeks. Watch Fall Armyworm."},
@@ -137,7 +141,7 @@ header{background:#16a34a;color:white;padding:20px;text-align:center}
 header h1{margin:0;font-size:28px} header p{margin:5px}
 .card{background:white;margin:12px;padding:16px;border-radius:14px;box-shadow:0 2px 8px #0001}
 button{background:#16a34a;color:white;border:none;padding:13px 22px;border-radius:10px;font-size:16px;cursor:pointer;margin:5px}
-input,select,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #bbf7d0;border-radius:10px;font-size:16px;box-sizing:border-box}
+input,select{width:100%;padding:12px;margin:6px 0;border:1px solid #bbf7d0;border-radius:10px;font-size:16px;box-sizing:border-box}
 img{max-width:100%;border-radius:10px}
 .crop{border:1px solid #dcfce7;border-radius:10px;padding:12px;margin:8px 0;background:#f0fdf4}
 .tag{background:#dcfce7;padding:4px 10px;border-radius:20px;font-size:13px}
@@ -149,27 +153,22 @@ img{max-width:100%;border-radius:10px}
 <p id="userBar" style="background:#14532d;padding:8px;border-radius:8px;margin-top:10px"></p>
 </header>
 <div class="card" id="nameCard" style="display:none">
-<h2>👋 Welcome to SoilSmart</h2>
-<p>Enter your name to get <b>2 FREE scans</b>. After that, 1000 UGX for 10 scans.</p>
+<h2>👋 Welcome to SoilSmart</h2><p>Enter your name to get <b>2 FREE scans</b>. After that, 1000 UGX for 10 scans.</p>
 <input id="nameInput" placeholder="e.g. Godfrey Benaisa">
 <button onclick="saveName()">Start - Get 2 Free Scans ✅</button>
-<p style="font-size:13px;color:#666">Your name + device are saved. Refreshing link will NOT give new free scans.</p>
 </div>
-<div class="card install"><b>📱 Download SoilSmart As App</b><br>Android Chrome: Tap <b>⋮ → Add to Home Screen</b><br>iPhone Safari: <b>Share → Add to Home Screen</b><br><button onclick="installApp()">📲 Install App Now</button><p id="installMsg" style="font-size:13px"></p></div>
+<div class="card install"><b>📱 Download SoilSmart As App</b><br>Android: Tap <b>⋮ → Add to Home Screen</b><br>iPhone: <b>Share → Add to Home Screen</b><br><button onclick="installApp()">📲 Install App Now</button><p id="installMsg" style="font-size:13px"></p></div>
 <div class="card paybox" id="payCard" style="display:none">
 <h2>🔒 Free Scans Finished</h2><p>You used your <b>2 FREE scans</b>. To continue, pay:</p>
-<h2 style="color:#b45309">1000 UGX = 10 Scans</h2>
-<p>Send money via <b>MTN MoMo</b> to:</p><h2 style="font-size:24px">0784403818</h2><p>Name: <b>GODFREY BENAISA</b></p>
-<p>1. Go to MTN MoMo → Send 1000 to 0784403818<br>2. You will get SMS with <b>Transaction ID</b><br>3. Paste that ID below:</p>
+<h2 style="color:#b45309">1000 UGX = 10 Scans</h2><p>Send money via <b>MTN MoMo</b> to:</p><h2 style="font-size:24px">0784403818</h2><p>Name: <b>GODFREY BENAISA</b></p>
 <input id="txInput" placeholder="Enter Transaction ID from MTN SMS">
 <input id="phoneInput" placeholder="Your MTN number e.g. 078...">
-<button onclick="submitPayment()" style="background:#f59e0b">✅ I Have Paid - Unlock 10 Scans</button>
-<p id="payMsg"></p>
+<button onclick="submitPayment()" style="background:#f59e0b">✅ I Have Paid - Unlock 10 Scans</button><p id="payMsg"></p>
 </div>
 <div class="card"><h2>📸 1. Scan My Soil</h2>
-<p>Take clear photo of DRY soil in daylight, no shadow. Fill screen with soil only - no grass, no shoes.</p>
+<p>Take clear photo of DRY soil in daylight, no shadow. Fill screen with soil only.</p>
 <input type="file" id="photo" accept="image/*" capture="environment" onchange="preview(this)">
-<img id="prev" style="display:none"><p id="photoColor"></p>
+<img id="prev" style="display:none">
 <p><b>Colour?</b></p><select id="color"><option>Red</option><option>Dark / Black</option><option>Brown</option><option>Light / Sandy White</option></select>
 <p><b>When wet, is it?</b></p><select id="texture"><option>Sticky - sticks to hand</option><option>Sandy - falls apart</option><option>Soft / Loamy - soft, crumbles</option><option>Smooth / Silky</option><option>Stony - many stones</option></select>
 <p><b>Does water stay on top?</b></p><select id="water"><option>Yes - stays long</option><option>No - goes fast</option><option>Medium</option></select>
@@ -182,9 +181,9 @@ img{max-width:100%;border-radius:10px}
 <h3>🌾 Best Crops For This Soil:</h3><div id="crops"></div>
 <button onclick="saveFarm()">💾 Save My Farm</button><p id="saveMsg"></p>
 </div>
-<div class="card"><h2>📚 Full Agriculture Knowledge</h2><p>Real field + Education. Tap to learn:</p>
+<div class="card"><h2>📚 Full Agriculture Knowledge</h2>
 <button onclick="showKnow('crops')">🌾 Crop Library (12 Crops)</button>
-<button onclick="showKnow('livestock')">🐔🐐 Livestock - Chicken, Goats, Cattle, Pigs, Fish</button>
+<button onclick="showKnow('livestock')">🐔🐐 Livestock</button>
 <button onclick="showKnow('pests')">🐛 Pests & Diseases + Cure</button>
 <button onclick="showKnow('fertilizer')">🧪 Fertilizer Guide</button>
 <button onclick="showKnow('seasons')">🌦️ Uganda Seasons Calendar</button>
@@ -196,15 +195,15 @@ img{max-width:100%;border-radius:10px}
 <script>
 let photoData=''; let deferredPrompt=null;
 window.addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); deferredPrompt=e; });
-function installApp(){ if(deferredPrompt){ deferredPrompt.prompt(); deferredPrompt.userChoice.then(c=>{ document.getElementById('installMsg').innerText = c.outcome=='accepted' ? 'Installed! ✅ Check home screen' : 'Tap ⋮ → Add to Home Screen'; }); } else { document.getElementById('installMsg').innerText='On Chrome: Tap ⋮ → Add to Home Screen. On iPhone Safari: Share → Add to Home Screen'; } }
+function installApp(){ if(deferredPrompt){ deferredPrompt.prompt(); } else { document.getElementById('installMsg').innerText='On Chrome: Tap ⋮ → Add to Home Screen. On iPhone: Share → Add to Home Screen'; } }
 function getDeviceId(){ let id = localStorage.getItem('soilsmart_device'); if(!id){ id = 'dev_' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('soilsmart_device', id); } return id; }
 function getUser(){ return { name: localStorage.getItem('soilsmart_name')||'', device: getDeviceId() }; }
 async function refreshStatus(){ let u = getUser(); if(!u.name){ document.getElementById('nameCard').style.display='block'; document.getElementById('userBar').innerText='👋 New Customer - Enter name for 2 FREE scans'; return; } let r = await fetch('/api/status', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(u)}).then(r=>r.json()); document.getElementById('nameCard').style.display='none'; document.getElementById('userBar').innerText = '👋 Hello '+r.name+' | Credits Left: '+r.credits+' | Used: '+r.used; if(r.credits<=0){ document.getElementById('payCard').style.display='block'; } else { document.getElementById('payCard').style.display='none'; } return r; }
 async function saveName(){ let n = document.getElementById('nameInput').value.trim(); if(n.length<2){ alert('Enter your real name'); return; } localStorage.setItem('soilsmart_name', n); await refreshStatus(); alert('Welcome '+n+'! You have 2 FREE scans.'); }
-async function submitPayment(){ let tx = document.getElementById('txInput').value.trim(); let ph = document.getElementById('phoneInput').value.trim(); let u = getUser(); if(tx.length<5){ alert('Enter correct Transaction ID from MTN SMS'); return; } if(ph.length<10){ alert('Enter your MTN number'); return; } document.getElementById('payMsg').innerText='Verifying...'; let r = await fetch('/api/pay', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:u.name, device:u.device, tx_id:tx, phone:ph})}).then(r=>r.json()); document.getElementById('payMsg').innerText = r.message; if(r.success){ alert('Payment Confirmed! ✅ You now have '+r.credits+' scans'); await refreshStatus(); } }
+async function submitPayment(){ let tx = document.getElementById('txInput').value.trim(); let ph = document.getElementById('phoneInput').value.trim(); let u = getUser(); if(tx.length<5){ alert('Enter correct Transaction ID'); return; } if(ph.length<10){ alert('Enter your MTN number'); return; } document.getElementById('payMsg').innerText='Verifying...'; let r = await fetch('/api/pay', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:u.name, device:u.device, tx_id:tx, phone:ph})}).then(r=>r.json()); document.getElementById('payMsg').innerText = r.message; if(r.success){ alert('Payment Confirmed! ✅ You now have '+r.credits+' scans'); await refreshStatus(); } }
 refreshStatus();
 function preview(inp){ let f=inp.files[0]; if(!f) return; let r=new FileReader(); r.onload=e=>{ photoData=e.target.result; let img=document.getElementById('prev'); img.src=photoData; img.style.display='block'; }; r.readAsDataURL(f); }
-async function scan(){ let st = await refreshStatus(); if(!st || st.credits<=0){ alert('No credits left. Please pay 1000 UGX to 0784403818 to get 10 scans.'); document.getElementById('payCard').style.display='block'; return; } let color=document.getElementById('color').value; let tex=document.getElementById('texture').value; let water=document.getElementById('water').value; let loc=document.getElementById('loc').value; let u = getUser(); document.getElementById('aiOut').innerText='👁️ AI Vision is looking at your photo... please wait 10-20 sec...'; fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color:color,texture:tex,water:water,location:loc,photo:photoData, name:u.name, device:u.device})}).then(r=>r.json()).then(d=>{ if(d.error){ document.getElementById('aiOut').innerText=d.error; refreshStatus(); return; } document.getElementById('aiOut').innerText='AI says: '+d.ai; document.getElementById('result').style.display='block'; document.getElementById('soilName').innerText='Your Soil: '+d.soil; document.getElementById('soilDesc').innerText=d.desc; let html=''; d.crops.forEach(c=>{ html+='<div class="crop"><b>'+c.name+'</b> <span class="tag">'+c.harvest+'</span><br>Why: '+c.why+'<br>Plant: '+c.plant+' | Spacing: '+c.spacing+'<br>Water: '+c.water+'<br>Fertilizer: '+c.fertilizer+'<br>Disease: '+c.disease+'<br>Harvest: '+c.harvest+'</div>'; }); document.getElementById('crops').innerHTML=html; window.lastSoil=d.soil; window.lastLoc=loc; refreshStatus(); window.scrollTo(0,400); }); }
+async function scan(){ let st = await refreshStatus(); if(!st || st.credits<=0){ alert('No credits left. Pay 1000 UGX to 0784403818'); document.getElementById('payCard').style.display='block'; return; } let color=document.getElementById('color').value; let tex=document.getElementById('texture').value; let water=document.getElementById('water').value; let loc=document.getElementById('loc').value; let u = getUser(); document.getElementById('aiOut').innerText='👁️ AI Vision is looking at your photo... wait 10-20 sec...'; fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color:color,texture:tex,water:water,location:loc,photo:photoData, name:u.name, device:u.device})}).then(r=>r.json()).then(d=>{ if(d.error){ document.getElementById('aiOut').innerText=d.error; refreshStatus(); return; } document.getElementById('aiOut').innerText='AI says: '+d.ai; document.getElementById('result').style.display='block'; document.getElementById('soilName').innerText='Your Soil: '+d.soil; document.getElementById('soilDesc').innerText=d.desc; let html=''; d.crops.forEach(c=>{ html+='<div class="crop"><b>'+c.name+'</b> <span class="tag">'+c.harvest+'</span><br>Why: '+c.why+'<br>Plant: '+c.plant+' | Spacing: '+c.spacing+'<br>Water: '+c.water+'<br>Fertilizer: '+c.fertilizer+'<br>Disease: '+c.disease+'</div>'; }); document.getElementById('crops').innerHTML=html; window.lastSoil=d.soil; window.lastLoc=loc; refreshStatus(); }); }
 function saveFarm(){ let farms=JSON.parse(localStorage.getItem('farms')||'[]'); farms.push({soil:window.lastSoil, loc:window.lastLoc, date:new Date().toLocaleString()}); localStorage.setItem('farms', JSON.stringify(farms)); document.getElementById('saveMsg').innerText='Saved! ✅'; }
 function loadSaved(){ let farms=JSON.parse(localStorage.getItem('farms')||'[]'); if(!farms.length) document.getElementById('saved').innerText='No saved farms yet.'; else document.getElementById('saved').innerHTML=farms.map(f=>'📍 '+f.loc+' - '+f.soil+' - '+f.date).join('<br>'); }
 async function showKnow(type){ let map={'crops':'/api/crops','livestock':'/api/livestock','pests':'/api/pests','fertilizer':'/api/fertilizer','seasons':'/api/seasons','education':'/api/education'}; let box=document.getElementById('knowBox'); box.innerText='Loading...'; let r=await fetch(map[type]); let d=await r.json(); let out=''; if(Array.isArray(d.lessons)) out=d.lessons.join('\\n\\n'); else for(let k in d){ out+='\\n\\n⭐ '+k+'\\n'; if(typeof d[k]=='string') out+=d[k]; else for(let f in d[k]) out+=f+': '+d[k][f]+'\\n'; } box.innerText=out; }
@@ -238,7 +237,7 @@ def education(): return jsonify({"lessons": AGRI_KNOWLEDGE["education"]})
 @app.route('/api/count')
 def count_api():
     db = load_db()
-    return jsonify({"users": len(db["users"]), "tx_ids": len(db["tx_ids"]), "soils": len(SOILS)})
+    return jsonify({"users": len(db["users"]), "tx_ids": len(db["tx_ids"]), "soils": len(SOILS), "has_pil": HAS_PIL})
 @app.route('/api/all')
 def all_api(): return jsonify({"soils": SOILS, "knowledge": AGRI_KNOWLEDGE})
 
@@ -246,17 +245,13 @@ def all_api(): return jsonify({"soils": SOILS, "knowledge": AGRI_KNOWLEDGE})
 def status():
     if request.method == 'GET': return jsonify({"message": "Use POST with name + device", "pay_to": PAY_NUMBER, "price": PAY_PRICE})
     data = request.get_json() or {}
-    name = (data.get('name') or '').strip()
-    device = (data.get('device') or '').strip()
+    name = (data.get('name') or '').strip(); device = (data.get('device') or '').strip()
     if not name or not device: return jsonify({"name": name, "credits": 0, "used": 0, "total": 0})
-    db = load_db()
-    key = hashlib.sha256(device.encode()).hexdigest()[:20]
+    db = load_db(); key = hashlib.sha256(device.encode()).hexdigest()[:20]
     user = db["users"].get(key)
     if not user:
         user = {"name": name, "device": device, "credits": FREE_CHATS, "used": 0, "total": 0, "payments": []}
         db["users"][key] = user; save_db(db)
-    else:
-        if user["name"] != name: name = user["name"]
     return jsonify({"name": user["name"], "credits": user["credits"], "used": user["used"], "total": user["total"]})
 
 @app.route('/api/pay', methods=['POST'])
@@ -289,9 +284,9 @@ def admin():
             if u and u["credits"] >= PAY_CREDITS: u["credits"] -= PAY_CREDITS
             del db["tx_ids"][tx]; save_db(db); return f"Blocked {tx} - deducted 10 credits from {info.get('name')}"
     html = "<h1>SoilSmart Admin - Godfrey</h1><p>Pay to: 0784403818 - GODFREY BENAISA - 1000 = 10 scans</p><h2>Users</h2>"
-    for k,u in db["users"].items(): html += f"<div><b>{u['name']}</b> - Credits: {u['credits']} - Used: {u['used']} - Payments: {len(u['payments'])} - {u['payments']}</div><hr>"
+    for k,u in db["users"].items(): html += f"<div><b>{u['name']}</b> - Credits: {u['credits']} - Used: {u['used']} - Payments: {len(u['payments'])}</div><hr>"
     html += "<h2>Transaction IDs Used</h2>"
-    for tx_id, info in db["tx_ids"].items(): html += f"<div>{tx_id} - {info} - <a href='/admin?code={code}&action=block&tx={tx_id}'>Block / Refund</a></div>"
+    for tx_id, info in db["tx_ids"].items(): html += f"<div>{tx_id} - {info} - <a href='/admin?code={code}&action=block&tx={tx_id}'>Block</a></div>"
     return html
 
 def guess_soil(color, texture, water):
@@ -321,9 +316,9 @@ def scan():
     if user["credits"] <= 0: return jsonify({"error": "No credits left. Pay 1000 UGX to 0784403818 (GODFREY BENAISA) for 10 scans, enter Transaction ID to unlock."}), 402
     user["credits"] -= 1; user["used"] += 1; user["total"] += 1; save_db(db)
 
-    # --- REAL PHOTO COLOUR ANALYSIS ---
-    photo_r, photo_g, photo_b = 0, 0, 0; photo_brightness = 0; photo_detected = "No photo"; photo_soil_guess = None
-    if photo and "," in photo:
+    # --- PHOTO COLOUR - ONLY IF PIL IS AVAILABLE, ELSE SKIP (NO CRASH) ---
+    photo_r, photo_g, photo_b = 0, 0, 0; photo_detected = "No photo / Colour check skipped"; photo_soil_guess = None
+    if photo and "," in photo and HAS_PIL:
         try:
             b64 = photo.split(",", 1)[1]
             img_bytes = base64.b64decode(b64)
@@ -341,15 +336,12 @@ def scan():
                 photo_detected = f"Smooth silky soil - R{photo_r} G{photo_g} B{photo_b}"; photo_soil_guess = "Silt Soil"
             else:
                 photo_detected = f"Brown loam soil - R{photo_r} G{photo_g} B{photo_b}"; photo_soil_guess = "Loam Soil"
-            bright = sum(1 for p in pixels if sum(p) > 450); dark = sum(1 for p in pixels if sum(p) < 150)
-            if bright > n*0.2 and dark > n*0.2 and "Stony" in texture:
-                photo_soil_guess = "Chalky Soil"; photo_detected += " + Many stones detected"
-        except Exception as e: photo_detected = f"Photo could not be read: {e}"
+        except Exception as e: photo_detected = f"Photo colour check skipped: {e}"
 
     question_soil = guess_soil(color, texture, water)
     soil = photo_soil_guess if photo_soil_guess else question_soil
 
-    # --- AI VISION - Groq LOOKS at photo ---
+    # --- AI VISION - This is the MAIN scanner, works even without PIL ---
     ai_text = f"📸 PHOTO SCAN RESULT:\nPhoto detected: {photo_detected}\nYour answers: Colour {color}, Texture {texture}, Water {water}, Location {loc}\n\nFinal soil: {soil}."
     if photo and GROQ_API_KEY and photo.startswith("data:image"):
         try:
@@ -357,7 +349,7 @@ def scan():
             v_payload = {"model": VISION_MODEL, "messages": [
                 {"role": "system", "content": "You are SoilSmart expert agronomist for Uganda. Look at soil photo carefully. Reply in simple English, short."},
                 {"role": "user", "content": [
-                    {"type": "text", "text": f"Look at this soil photo from {loc}, Uganda. Farmer says: colour {color}, texture {texture}, water {water}. 1) What soil type is this? Choose ONLY one: Loam Soil, Clay Soil, Sandy Soil, Silt Soil, Peaty Soil, Chalky Soil, Clay-Loam Soil. 2) How sure are you 0-100%? 3) What do you see? Colour, stones, cracks, wet/dry, texture. 4) Give 2 care tips for Uganda farmer."},
+                    {"type": "text", "text": f"Look at this soil photo from {loc}, Uganda. Farmer says: colour {color}, texture {texture}, water {water}. 1) What soil type? Choose ONLY one: Loam Soil, Clay Soil, Sandy Soil, Silt Soil, Peaty Soil, Chalky Soil, Clay-Loam Soil. 2) How sure 0-100%? 3) What do you see? Colour, stones, cracks, wet/dry. 4) Give 2 care tips for Uganda farmer."},
                     {"type": "image_url", "image_url": {"url": photo}}]}
             ], "temperature": 0.2, "max_tokens": 500}
             vr = requests.post(GROQ_URL, headers=headers, json=v_payload, timeout=30)
@@ -369,10 +361,10 @@ def scan():
                 ai_text = "👁️ AI VISION SAW YOUR SOIL:\n\n" + vision_result + f"\n\n📸 Colour check: {photo_detected}\n📍 Location: {loc}"
             else: ai_text += f"\n\n(Vision AI busy, used colour scan. Code {vr.status_code})"
         except Exception as e: ai_text += f"\n\n(Vision failed, used colour scan: {e})"
-    elif not photo: ai_text += "\n\n⚠️ No photo uploaded - result is from questions only. Please upload photo next time."
+    elif not photo: ai_text += "\n\n⚠️ No photo uploaded - result is from questions only."
 
     info = SOILS.get(soil, SOILS["Loam Soil"])
-    return jsonify({"soil": soil, "desc": info["desc"], "crops": info["crops"], "ai": ai_text, "credits_left": user["credits"], "photo_analysis": photo_detected, "photo_rgb": f"R{photo_r} G{photo_g} B{photo_b}"})
+    return jsonify({"soil": soil, "desc": info["desc"], "crops": info["crops"], "ai": ai_text, "credits_left": user["credits"], "photo_analysis": photo_detected})
 
 if __name__ == '__main__':
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
